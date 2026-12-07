@@ -542,14 +542,14 @@ class AccessTests(_Stage13Case):
         self.assertNotIn("reports", permissions.CASHIER_PAGES)
         self.assertEqual(permissions.CASHIER_PAGES, ("pos",))
         self.assertEqual(tuple(PAGES), permissions.MANAGER_PAGES)
-        self.assertEqual(len(PAGES), 12)
+        self.assertEqual(len(PAGES), 8)
 
     def test_shell_and_main_document_the_twelfth_page(self) -> None:
         self.assertIn(
             "from pages.reports import ReportsView",
             _source("components/shell.py"),
         )
-        self.assertIn("12 pages", _source("main.py"))
+        self.assertIn("8 pages", _source("main.py"))
 
     def test_reports_page_guards_reads_and_has_a_denied_state(self) -> None:
         source = _source("pages/reports.py")
@@ -593,7 +593,7 @@ class AccessTests(_Stage13Case):
         source = _source("main.py")
         self.assertIn("products.ensure_schema()", source)
         self.assertIn("products.bootstrap_catalog()", source)
-        self.assertIn("12 pages", source)
+        self.assertIn("8 pages", source)
 
 
 if __name__ == "__main__":

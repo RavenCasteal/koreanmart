@@ -280,9 +280,8 @@ class Stage8SourceHygieneTests(unittest.TestCase):
         self.assertEqual(
             list(PAGES),
             [
-                "dashboard", "ingredients", "products", "menu", "recipe",
-                "calculator", "pos", "reports", "inventory", "history",
-                "monitoring", "users",
+                "dashboard", "products", "pos", "reports",
+                "inventory", "history", "monitoring", "users",
             ],
         )
         for key, meta in PAGES.items():
@@ -523,13 +522,7 @@ class Stage8RealDatabaseTests(unittest.TestCase):
                 list(conn.execute("PRAGMA foreign_key_check")), []
             )
             self.assertEqual(
-                conn.execute("SELECT COUNT(*) FROM menu_items").fetchone()[0], 1
-            )
-            self.assertEqual(
-                conn.execute(
-                    "SELECT name FROM menu_items WHERE is_active = 1"
-                ).fetchone()[0],
-                "Regular Ramen",
+                conn.execute("SELECT COUNT(*) FROM menu_items").fetchone()[0], 0
             )
         finally:
             conn.close()

@@ -665,6 +665,8 @@ class TransactionDialog(ModalDialog):
     WITH_EXPIRY = False
     # Stage 18: only stock-in deliveries carry a purchase cost / supplier.
     WITH_COST = False
+    # Stage 19: only deliveries can receive supplier packs.
+    WITH_PACKS = False
 
     def __init__(
         self,
@@ -872,6 +874,22 @@ class TransactionDialog(ModalDialog):
         )
         quantity.pack(side="left", padx=4)
 
+        packs = None
+        if self.WITH_PACKS:
+            packs = ctk.CTkCheckBox(
+                frame,
+                text="Pack",
+                width=68,
+                height=34,
+                corner_radius=8,
+                fg_color=ACCENT,
+                border_width=1,
+                border_color=BORDER,
+                text_color=TEXT,
+                font=font(11),
+            )
+            packs.pack(side="left", padx=4)
+
         expiry = None
         if self.WITH_EXPIRY:
             expiry = ctk.CTkEntry(
@@ -911,6 +929,7 @@ class TransactionDialog(ModalDialog):
             "frame": frame,
             "combo": combo,
             "quantity": quantity,
+            "packs": packs,
             "expiry": expiry,
             "cost": cost,
         }
@@ -966,6 +985,9 @@ class TransactionDialog(ModalDialog):
                 {
                     "ingredient_id": ingredient_id,
                     "quantity": row["quantity"].get(),
+                    "receive_as_packs": (
+                        bool(row["packs"].get()) if row.get("packs") is not None else False
+                    ),
                     "expiration_date": (
                         row["expiry"].get() if row["expiry"] is not None else ""
                     ),
@@ -997,16 +1019,18 @@ class StockInDialog(TransactionDialog):
     TITLE = "Record stock-in"
     HEADING = "Record a delivery"
     SUBTITLE = (
-        "Each line creates one received batch. Expiry and purchase cost are "
-        "optional - leave blank when unknown."
+        "Each line creates one received batch. Tick Pack when the supplier "
+        "delivered master packs; the stock becomes sellable pieces. Expiry "
+        "and purchase cost are optional."
     )
     SAVE_TEXT = "Save stock-in"
     WITH_EXPIRY = True
     WITH_COST = True
-    # Stage 18 adds a supplier picker and a Cost/unit field. Widen AND
-    # heighten the form so every line control (including the remove button)
-    # and the notes field stay visible above the fixed footer.
-    WIDTH = 820
+    WITH_PACKS = True
+    # Stage 18 adds a supplier picker and a Cost/unit field; Stage 19 adds a
+    # "Pack" checkbox. Widen AND heighten the form so every line control
+    # (including the remove button) and the notes field stay visible.
+    WIDTH = 900
     HEIGHT = 700
 
     def _build_header_fields(self) -> None:

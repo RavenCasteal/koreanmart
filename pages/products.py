@@ -67,7 +67,7 @@ class ProductDialog(ModalDialog):
         target: dict[str, Any] | None = None,
     ) -> None:
         editing = target is not None
-        super().__init__(master, "Edit product" if editing else "Add product", 500)
+        super().__init__(master, "Edit product" if editing else "Add product", 570)
         self.actor = actor
         self.target = target
         self.on_saved = on_saved
@@ -80,7 +80,10 @@ class ProductDialog(ModalDialog):
         self.name = self.field("Product name", on_enter=self._save)
         self.barcode = self.field("Barcode (numbers only)", on_enter=self._save)
         self.category = self.field("Category", on_enter=self._save)
-        self.unit = self.field("Unit (piece, pack, bottle, ...)", on_enter=self._save)
+        self.unit = self.field("Unit (piece, can, bottle, ...)", on_enter=self._save)
+        self.pack_size = self.field(
+            "Pieces per supplier pack (1 = sell as received)", on_enter=self._save
+        )
         self.price = self.field(
             f"Selling price ({CURRENCY_SYMBOL})", on_enter=self._save
         )
@@ -93,6 +96,7 @@ class ProductDialog(ModalDialog):
             self.barcode.insert(0, str(target["barcode"]))
             self.category.insert(0, str(target["category"]))
             self.unit.insert(0, str(target["unit"]))
+            self.pack_size.insert(0, str(target.get("pack_size", 1)))
             self.price.insert(0, format_number(target["unit_price"]))
             self.minimum.insert(0, format_number(target["minimum_stock"]))
             self.expiry.insert(0, str(target["expiration_date"] or ""))
@@ -101,6 +105,7 @@ class ProductDialog(ModalDialog):
         else:
             self.category.insert(0, "Food")
             self.unit.insert(0, "piece")
+            self.pack_size.insert(0, "1")
             self.price.insert(0, "0.00")
             self.minimum.insert(0, "0")
             self.opening.insert(0, "0")
@@ -141,6 +146,7 @@ class ProductDialog(ModalDialog):
                     self.expiry.get(),
                     self.opening.get(),
                     actor=self.actor,
+                    pack_size=self.pack_size.get(),
                 )
                 message = (
                     f"Product #{product_id} added. Scan its barcode on the "
@@ -157,6 +163,7 @@ class ProductDialog(ModalDialog):
                     self.minimum.get(),
                     self.expiry.get(),
                     actor=self.actor,
+                    pack_size=self.pack_size.get(),
                 )
                 message = f"'{result['name']}' was updated."
         except (ValueError, sqlite3.Error, permissions.PermissionDenied) as exc:

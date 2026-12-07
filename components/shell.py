@@ -36,15 +36,11 @@ import products as catalog
 from components.header import Header
 from components.sidebar import Sidebar
 from components.theme import CREAM
-from pages.calculator import CalculatorView
 from pages.dashboard import DashboardView
 from pages.history import HistoryView
-from pages.ingredients import IngredientsView
 from pages.inventory import InventoryView
-from pages.menu import MenuView
 from pages.monitoring import MonitoringView
 from pages.products import ProductsView
-from pages.recipe import RecipeView
 from pages.reports import ReportsView
 from pages.store_pos import PosView
 from pages.users import UsersView
@@ -57,35 +53,11 @@ PAGES: dict[str, dict[str, Any]] = {
         "subtitle": "Live overview from your local database",
         "view": DashboardView,
     },
-    "ingredients": {
-        "label": "Ingredients",
-        "title": "Ingredients",
-        "subtitle": "Add, edit, search and monitor ingredients",
-        "view": IngredientsView,
-    },
     "products": {
         "label": "Products",
         "title": "Products & barcodes",
         "subtitle": "Scan-to-sell catalog with categories and PHP prices - manager only",
         "view": ProductsView,
-    },
-    "menu": {
-        "label": "Menu",
-        "title": "Menu / dishes",
-        "subtitle": "Add dishes and set their Philippine peso prices - manager only",
-        "view": MenuView,
-    },
-    "recipe": {
-        "label": "Recipe",
-        "title": "Recipe / bill of materials",
-        "subtitle": "Choose a dish, then edit its per-serving quantities",
-        "view": RecipeView,
-    },
-    "calculator": {
-        "label": "Calculator",
-        "title": "Usage calculator",
-        "subtitle": "Check servings against current stock - nothing is deducted",
-        "view": CalculatorView,
     },
     "pos": {
         "label": "Point of Sale",

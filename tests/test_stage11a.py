@@ -383,7 +383,7 @@ class MigrationTests(unittest.TestCase):
                 self.assertEqual(
                     conn.execute(
                         "SELECT COUNT(*) FROM menu_items WHERE singleton = 1"
-                    ).fetchone()[0], 1
+                    ).fetchone()[0], 0
                 )
         self.assertEqual(
             hashlib.sha256(REAL_DB.read_bytes()).hexdigest(), before
@@ -892,16 +892,15 @@ class PosRegressionTests(_TempDB):
 # ----------------------------------------------------------------------
 class UiWiringTests(_TempDB):
 
-    def test_menu_page_is_manager_only_and_registered_in_order(self) -> None:
+    def test_dish_pages_are_no_longer_registered(self) -> None:
         self.assertEqual(tuple(PAGES), permissions.MANAGER_PAGES)
-        self.assertIn("menu", PAGES)
-        self.assertNotIn("menu", permissions.CASHIER_PAGES)
-        self.assertEqual(PAGES["menu"]["label"], "Menu")
-        self.assertEqual(PAGES["menu"]["view"].__name__, "MenuView")
-        self.assertTrue(callable(PAGES["menu"]["view"].refresh))
+        for legacy in ("ingredients", "menu", "recipe", "calculator"):
+            self.assertNotIn(legacy, PAGES)
+            self.assertNotIn(legacy, permissions.MANAGER_PAGES)
+        self.assertEqual(len(PAGES), 8)
 
-    def test_main_entry_point_documents_ten_pages(self) -> None:
-        self.assertIn("12 pages", _source("main.py"))
+    def test_main_entry_point_documents_eight_pages(self) -> None:
+        self.assertIn("8 pages", _source("main.py"))
 
     def test_menu_page_has_a_denied_state(self) -> None:
         source = _source("pages/menu.py")

@@ -20,7 +20,7 @@ There are two roles:
 
 | Role | What they can see and do |
 |---|---|
-| **Manager** | All 12 screens: dashboard, ingredients, products, menu, recipe, calculator, Point of Sale, sales reports, inventory, history, monitoring, users. Can set prices, void sales, export reports, manage accounts and databases. |
+| **Manager** | All 8 screens: dashboard, products, Point of Sale, sales reports, inventory, history, monitoring, users. Can set prices, void sales, export reports, manage accounts and databases. |
 | **Cashier** | **Point of Sale only.** Can ring up sales (including discounted ones), view and reprint receipts. Cannot see prices, void sales, access reports or accounts. |
 
 If a cashier logs in and only sees one button on the sidebar, that is correct.
@@ -32,9 +32,7 @@ If a cashier logs in and only sees one button on the sidebar, that is correct.
 | Screen | Purpose |
 |---|---|
 | **Dashboard** | Live overview of sales, stock and alerts. Read-only. |
-| **Ingredients** | Base stock items. For the convenience-store setup you normally work in Products instead. |
-| **Products** | The scan-to-sell catalog: barcodes, categories, PHP prices. Manager only. |
-| **Menu / Recipe / Calculator** | Legacy dish-and-recipe tools retained from the original ramen build. Not needed for selling packaged products. |
+| **Products** | The scan-to-sell catalog: barcodes, categories, PHP prices, pack sizes. Manager only. |
 | **Point of Sale** | Scan products, build a basket, take payment, print/archive a receipt. |
 | **Sales Reports** | Daily totals, Z-read, top products, CSV export. Manager only. |
 | **Inventory** | Record stock-in / stock-out, see live balances, and open the Database Tools dialog. |
@@ -63,8 +61,9 @@ Go to **Products → Add product** for each item. Fill in:
 | Product name | e.g. `Coca-Cola Original 500 ml` |
 | Barcode | 6–14 digits, numbers only. Use the barcode on the package, or your own printed label. Must be unique. |
 | Category | Pick from the list (Food, Drinks, Sweets, Snacks, Household, etc.) |
-| Unit | `piece`, `pack`, `bottle`, … |
-| Selling price | Philippine peso, e.g. `35.00` |
+| Unit | The **sellable** unit: `piece`, `can`, `bottle`, `sachet`, … |
+| Pieces per supplier pack | How many sellable units are in one supplier pack. Use `1` if you buy and sell the same unit. Example: a box of 10 cans → `10`. |
+| Selling price | Philippine peso **per sellable unit**, e.g. `12.50` per can |
 | Minimum stock | The level at which you want a low-stock alert, e.g. `10` |
 | Expiration date | Optional, `YYYY-MM-DD`. Leave blank for non-perishables. |
 | Opening stock | How many you actually have on hand now. |
@@ -123,8 +122,15 @@ returned. Nothing is ever deleted.
 Use **Inventory** for all stock changes after the initial setup:
 
 - **Stock-in** — goods received from a supplier. Enter the product, quantity,
-  and optionally supplier, unit cost, and expiration date.
+  and optionally supplier, unit cost, and expiration date. Tick **Pack** when
+  the supplier delivered master packs: the quantity you type is packs, and the
+  system adds `packs × pieces per pack` sellable units to stock. The cost is
+  divided by the same number so the batch cost is per piece.
 - **Stock-out** — goods used, damaged, or removed. Enter the reason.
+
+**Example:** a product has `Unit = can`, `Pieces per supplier pack = 10`, and
+`Selling price = 12.50`. Receive `2` packs with Pack ticked → 20 cans in stock.
+Scanning the barcode once sells **one can** for ₱12.50 and leaves 19 cans.
 
 Every movement appears in **History** and cannot be silently erased.
 

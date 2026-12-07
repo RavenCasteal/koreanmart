@@ -122,7 +122,7 @@ class PermissionsRulesTests(_SessionIsolation):
         self.assertEqual(
             permissions.allowed_pages(MANAGER), permissions.MANAGER_PAGES
         )
-        self.assertEqual(len(permissions.allowed_pages(MANAGER)), 12)
+        self.assertEqual(len(permissions.allowed_pages(MANAGER)), 8)
         self.assertEqual(
             permissions.allowed_pages(CASHIER), ("pos",)
         )
@@ -420,7 +420,7 @@ class SchemaAndMigrationTests(_TempDB):
                 conn.execute("PRAGMA integrity_check").fetchone()[0], "ok"
             )
             self.assertEqual(
-                conn.execute("SELECT COUNT(*) FROM menu_items").fetchone()[0], 1
+                conn.execute("SELECT COUNT(*) FROM menu_items").fetchone()[0], 0
             )
         self.assertEqual(
             hashlib.sha256(REAL_DB.read_bytes()).hexdigest(), before
@@ -923,9 +923,8 @@ class UiWiringTests(_SessionIsolation):
         self.assertEqual(
             list(PAGES),
             [
-                "dashboard", "ingredients", "products", "menu", "recipe",
-                "calculator", "pos", "reports", "inventory", "history",
-                "monitoring", "users",
+                "dashboard", "products", "pos", "reports",
+                "inventory", "history", "monitoring", "users",
             ],
         )
         self.assertEqual(PAGES["users"]["label"], "Users")
@@ -944,7 +943,7 @@ class UiWiringTests(_SessionIsolation):
         source = _source("main.py")
         self.assertIn("permissions.clear_session()", source)
         self.assertIn("permissions.set_session(user)", source)
-        self.assertIn("12 pages", source)
+        self.assertIn("8 pages", source)
 
     def test_header_shows_the_signed_in_role(self) -> None:
         source = _source("components/header.py")

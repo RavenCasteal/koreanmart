@@ -26,6 +26,7 @@ import database
 import permissions
 import products
 import receipt
+import stock_repository as stock
 import store_sales
 from components.shell import PAGES
 from formatting import CURRENCY_CODE, CURRENCY_SYMBOL, format_money
@@ -402,6 +403,91 @@ class ProductCrudTests(_Stage12Case):
 # ======================================================================
 # 3 - Cart validation, atomic commit and void
 # ======================================================================
+class PackSizeTests(_Stage12Case):
+    """Stage 19: a supplier pack splits into sellable pieces."""
+
+    def _packed_product(self) -> int:
+        return products.add_product(
+            "Test Tuna Pack", "4800019999999", "Food", "can", "12.50",
+            opening_stock=0, db_path=self.db_path, actor=MANAGER, pack_size=10,
+        )
+
+    def test_pack_size_is_additive_and_visible_in_products_view(self) -> None:
+        self.assertIn("pack_size", products.column_names(self.db_path))
+        row = self._query("SELECT pack_size FROM products ORDER BY product_id LIMIT 1")
+        self.assertEqual(row[0]["pack_size"], 1)
+
+    def test_receiving_two_packs_adds_twenty_sellable_pieces(self) -> None:
+        product_id = self._packed_product()
+        result = stock.record_stock_in(
+            [{
+                "ingredient_id": product_id,
+                "quantity": 2,
+                "receive_as_packs": True,
+                "expiration_date": "2027-01-31",
+                "unit_cost": "100.00",
+            }],
+            reference_no="PO-PACK",
+            user_id=1,
+            db_path=self.db_path,
+            actor=MANAGER,
+        )
+        line = result["lines"][0]
+        self.assertEqual(line["quantity"], 20)
+        self.assertEqual(line["unit_cost"], 10.0)
+        self.assertEqual(
+            self._scalar(
+                "SELECT quantity_on_hand FROM ingredients WHERE ingredient_id = ?",
+                (product_id,),
+            ),
+            20,
+        )
+        batch = self._query(
+            "SELECT received_qty, remaining_qty, expiration_date, unit_cost "
+            "FROM stock_batches WHERE ingredient_id = ?",
+            (product_id,),
+        )
+        self.assertEqual(len(batch), 1)
+        self.assertEqual(batch[0]["received_qty"], 20)
+        self.assertEqual(batch[0]["remaining_qty"], 20)
+        self.assertEqual(batch[0]["expiration_date"], "2027-01-31")
+        self.assertEqual(batch[0]["unit_cost"], 10.0)
+
+    def test_one_piece_sale_deducts_exactly_one_piece(self) -> None:
+        self._packed_product()
+        stock.record_stock_in(
+            [{
+                "ingredient_id": self._scalar(
+                    "SELECT ingredient_id FROM ingredients WHERE barcode = ?",
+                    ("4800019999999",),
+                ),
+                "quantity": 1,
+                "receive_as_packs": True,
+                "expiration_date": "",
+                "unit_cost": "",
+            }],
+            user_id=1,
+            db_path=self.db_path,
+            actor=MANAGER,
+        )
+        sale = self._sale([{"barcode": "4800019999999", "quantity": 1}], 100)
+        self.assertEqual(sale["total_amount"], 12.5)
+        self.assertEqual(
+            self._scalar(
+                "SELECT quantity_on_hand FROM ingredients WHERE barcode = ?",
+                ("4800019999999",),
+            ),
+            9,
+        )
+        self.assertEqual(
+            self._scalar(
+                "SELECT unit_price FROM store_sale_items WHERE sale_id = ?",
+                (sale["sale_id"],),
+            ),
+            12.5,
+        )
+
+
 class SaleTests(_Stage12Case):
 
     def test_normalize_cart_merges_duplicate_barcodes(self) -> None:
@@ -692,7 +778,7 @@ class ReceiptAndWiringTests(_Stage12Case):
         source = _source("main.py")
         self.assertIn("products.ensure_schema()", source)
         self.assertIn("products.bootstrap_catalog()", source)
-        self.assertIn("12 pages", source)
+        self.assertIn("8 pages", source)
 
     def test_no_new_third_party_dependency_for_barcodes(self) -> None:
         """Scanning stays keyboard-wedge only; pywin32 is for the PRINTER."""

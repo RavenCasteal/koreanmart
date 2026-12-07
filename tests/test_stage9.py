@@ -1105,11 +1105,11 @@ class Stage9ShellTests(unittest.TestCase):
         self.assertTrue(meta["subtitle"])
         self.assertEqual(meta["view"].__name__, "PosView")
         self.assertTrue(callable(meta["view"].refresh))
-        self.assertEqual(len(PAGES), 12)
+        self.assertEqual(len(PAGES), 8)
 
     def test_main_entry_point_documents_the_twelve_pages(self) -> None:
         source = _source("main.py")
-        self.assertIn("12 pages", source)
+        self.assertIn("8 pages", source)
         self.assertIn("Point of Sale", source)
 
     def test_stage9_adds_no_mandatory_third_party_dependency(self) -> None:
@@ -1174,7 +1174,11 @@ class Stage9RealDatabaseTests(unittest.TestCase):
                     conn.execute("SELECT COUNT(*) FROM ingredients").fetchone()[0],
                     original_count,
                 )
-            self.assertEqual(sales.get_unit_price(copy), 150.0)
+            with closing(sqlite3.connect(copy)) as check:
+                self.assertEqual(
+                    check.execute("SELECT COUNT(*) FROM menu_items").fetchone()[0],
+                    0,
+                )
         self.assertEqual(
             hashlib.sha256(REAL_DB.read_bytes()).hexdigest(), before
         )
@@ -1185,13 +1189,7 @@ class Stage9RealDatabaseTests(unittest.TestCase):
                 conn.execute("PRAGMA integrity_check").fetchone()[0], "ok"
             )
             self.assertEqual(
-                conn.execute("SELECT COUNT(*) FROM menu_items").fetchone()[0], 1
-            )
-            self.assertEqual(
-                conn.execute(
-                    "SELECT name FROM menu_items WHERE is_active = 1"
-                ).fetchone()[0],
-                "Regular Ramen",
+                conn.execute("SELECT COUNT(*) FROM menu_items").fetchone()[0], 0
             )
 
 

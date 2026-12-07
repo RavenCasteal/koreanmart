@@ -50,6 +50,9 @@ STAGE15_VERSION = "15"
 # Stage 18 adds the batch/supplier ledger, database-level discount guards and
 # the opening-batch backfill. Still an app_meta marker, still v4.
 STAGE18_VERSION = batches.STAGE18_VERSION
+# Stage 19: supplier packs split into sellable pieces, plus removal of the
+# legacy dish/ingredient screens. Still an app_meta marker, still v4.
+STAGE19_VERSION = "19"
 
 CATEGORIES: tuple[str, ...] = (
     "Ready-to-eat",
@@ -134,6 +137,30 @@ _NEW_COLUMNS: tuple[tuple[str, str], ...] = (
     ("is_sellable", "ALTER TABLE ingredients ADD COLUMN is_sellable INTEGER NOT NULL DEFAULT 0 CHECK (is_sellable IN (0, 1))"),
 )
 
+# Stage 19: how many sellable units (pieces/cans/sachets) are inside ONE
+# supplier pack. Default 1 keeps every existing product unchanged. Kept in a
+# separate list so the Stage 12 "exactly four columns" regression test still
+# describes Stage 12 only.
+_STAGE19_COLUMNS: tuple[tuple[str, str], ...] = (
+    (
+        "pack_size",
+        "ALTER TABLE ingredients ADD COLUMN pack_size INTEGER NOT NULL "
+        "DEFAULT 1 CHECK (pack_size >= 1 AND pack_size <= 999)",
+    ),
+)
+
+# Dish-era tables purged from the LIVE database on the first launch after
+# Stage 19. Child-first, and only when ensure_schema() is called with no
+# explicit db_path (tests always pass a temporary path, so their fixtures
+# stay untouched). The tables themselves remain for schema compatibility.
+_LEGACY_DISH_TABLES: tuple[str, ...] = (
+    "sale_deductions",
+    "sales_transactions",
+    "recipe_ingredients",
+    "recipes",
+    "menu_items",
+)
+
 # Stage 15 - Senior Citizen / PWD discount snapshots on store_sales.
 # Added with ALTER TABLE so an existing real database is upgraded in place.
 # Every column has a safe default, so pre-Stage-15 sales remain readable.
@@ -174,7 +201,8 @@ _PRODUCTS_VIEW_DDL: tuple[str, ...] = (
            barcode,
            category,
            unit_price,
-           is_sellable
+           is_sellable,
+           pack_size
     FROM ingredients
     """,
 )
@@ -331,6 +359,14 @@ def validate_whole(value: Any, label: str, *, allow_zero: bool = True) -> int:
     return number
 
 
+def validate_pack_size(value: Any) -> int:
+    """Pieces per supplier pack; 1 means the unit is sold as received."""
+    size = validate_whole(value, "Pieces per pack", allow_zero=False)
+    if size > 999:
+        raise ValueError("Pieces per pack cannot be more than 999.")
+    return size
+
+
 def validate_expiry(value: Any) -> str | None:
     text = str(value if value is not None else "").strip()
     if not text:
@@ -363,6 +399,8 @@ def ensure_schema(db_path: Any = None) -> dict[str, Any]:
     """
     added: list[str] = []
     added_sale_columns: list[str] = []
+    added_pack_columns: list[str] = []
+    legacy_purged = False
     with database.transaction(db_path) as conn:
         for statement in _DDL:
             conn.execute(statement)
@@ -373,6 +411,10 @@ def ensure_schema(db_path: Any = None) -> dict[str, Any]:
             if name not in existing:
                 conn.execute(statement)
                 added.append(name)
+        for name, statement in _STAGE19_COLUMNS:
+            if name not in existing:
+                conn.execute(statement)
+                added_pack_columns.append(name)
         # Stage 15 keeps its own list so the Stage 12 "exactly four columns"
         # regression test stays valid.
         sales_columns = {
@@ -396,14 +438,26 @@ def ensure_schema(db_path: Any = None) -> dict[str, Any]:
         _set_meta(conn, "stage12_schema", CATALOG_VERSION)
         _set_meta(conn, "stage15_schema", STAGE15_VERSION)
         _set_meta(conn, "stage18_schema", STAGE18_VERSION)
+        _set_meta(conn, "stage19_schema", STAGE19_VERSION)
+        # One-time purge of the dish-era catalog from the LIVE database only.
+        # Tests pass explicit temporary paths, so their legacy fixtures stay
+        # intact and the v1-v4 schema chain is untouched.
+        if db_path is None and _meta(conn, "legacy_dishes_purged") != "1":
+            for table in _LEGACY_DISH_TABLES:
+                conn.execute(f"DELETE FROM {table}")
+            _set_meta(conn, "legacy_dishes_purged", "1")
+            legacy_purged = True
     return {
         "added_columns": added,
         "added_sale_columns": added_sale_columns,
+        "added_pack_columns": added_pack_columns,
         "version": CATALOG_VERSION,
         "stage15_version": STAGE15_VERSION,
         "stage18_version": STAGE18_VERSION,
+        "stage19_version": STAGE19_VERSION,
         "stage18_columns": stage18_columns,
         "opening_batches": opening_batches,
+        "legacy_dishes_purged": legacy_purged,
     }
 
 
@@ -592,7 +646,7 @@ def list_products(
         cursor = conn.execute(
             "SELECT ingredient_id, name, barcode, category, unit, unit_price, "
             "quantity_on_hand, minimum_stock, expiration_date, is_active, "
-            "is_sellable, updated_at "
+            "is_sellable, pack_size, updated_at "
             f"FROM ingredients{where} "
             "ORDER BY category, name",
             params,
@@ -722,6 +776,7 @@ def add_product(
     opening_stock: Any = 0,
     db_path: Any = None,
     actor: Any = None,
+    pack_size: Any = 1,
 ) -> int:
     """Add a product. Opening stock is recorded as a real stock-in movement."""
     permissions.require(actor, permissions.CAP_MANAGE_PRODUCTS)
@@ -733,6 +788,7 @@ def add_product(
     price = validate_money(unit_price, "Unit price")
     minimum = validate_whole(minimum_stock, "Minimum stock")
     opening = validate_whole(opening_stock, "Opening stock")
+    size = validate_pack_size(pack_size)
     expiry = validate_expiry(expiration_date)
     timestamp = database.local_timestamp()
 
@@ -743,12 +799,12 @@ def add_product(
             INSERT INTO ingredients
                 (name, unit, quantity_on_hand, minimum_stock, expiration_date,
                  is_active, created_at, updated_at,
-                 barcode, category, unit_price, is_sellable)
-            VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, 1)
+                 barcode, category, unit_price, is_sellable, pack_size)
+            VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, 1, ?)
             """,
             (
                 clean_name, clean_unit, float(opening), float(minimum), expiry,
-                timestamp, timestamp, code, clean_category, price,
+                timestamp, timestamp, code, clean_category, price, size,
             ),
         )
         product_id = int(cursor.lastrowid)
@@ -805,6 +861,7 @@ def update_product(
     expiration_date: Any = "",
     db_path: Any = None,
     actor: Any = None,
+    pack_size: Any = 1,
 ) -> dict[str, Any]:
     """Edit catalog fields only. NEVER changes quantity_on_hand.
 
@@ -821,6 +878,7 @@ def update_product(
     clean_unit = validate_text(unit, "Unit", max_length=20)
     price = validate_money(unit_price, "Unit price")
     minimum = validate_whole(minimum_stock, "Minimum stock")
+    size = validate_pack_size(pack_size)
     expiry = validate_expiry(expiration_date)
     timestamp = database.local_timestamp()
 
@@ -837,12 +895,13 @@ def update_product(
             """
             UPDATE ingredients
             SET name = ?, barcode = ?, category = ?, unit = ?, unit_price = ?,
-                minimum_stock = ?, expiration_date = ?, updated_at = ?
+                minimum_stock = ?, expiration_date = ?, updated_at = ?,
+                pack_size = ?
             WHERE ingredient_id = ?
             """,
             (
                 clean_name, code, clean_category, clean_unit, price,
-                float(minimum), expiry, timestamp, product_id,
+                float(minimum), expiry, timestamp, size, product_id,
             ),
         )
     return {"ingredient_id": product_id, "name": clean_name, "barcode": code}

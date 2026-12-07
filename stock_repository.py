@@ -31,6 +31,7 @@ from typing import Any
 import batches
 import database
 import permissions
+import products
 import repository
 from formatting import format_quantity
 
@@ -229,6 +230,7 @@ def _validate_lines(lines: Any, *, with_expiry: bool) -> list[dict[str, Any]]:
                 "expiration_date": expiry,
                 "unit_cost": unit_cost,
                 "notes": line_notes,
+                "receive_as_packs": bool(raw.get("receive_as_packs", False)),
             }
         )
     return clean
@@ -240,7 +242,8 @@ def _ingredient_for_movement(
     """Re-check the catalog INSIDE the write transaction (no stale balances)."""
     row = conn.execute(
         """
-        SELECT name, unit, quantity_on_hand, is_active, expiration_date
+        SELECT name, unit, quantity_on_hand, is_active, expiration_date,
+               pack_size
         FROM ingredients WHERE ingredient_id = ?
         """,
         (ingredient_id,),
@@ -255,6 +258,7 @@ def _ingredient_for_movement(
         "unit": str(row[1]),
         "quantity_on_hand": float(row[2]),
         "expiration_date": row[4],
+        "pack_size": int(row[5] or 1),
     }
 
 
@@ -495,6 +499,7 @@ def record_stock_in(
     existing reference_no and notes are preserved exactly as before.
     """
     permissions.require(actor, permissions.CAP_MANAGE_STOCK)
+    products.ensure_schema(_resolve_path(db_path))
     clean_lines = _validate_lines(lines, with_expiry=True)
     reference = validate_reference(reference_no)
     header_notes = validate_notes(notes)
@@ -525,6 +530,25 @@ def record_stock_in(
         result_lines: list[dict[str, Any]] = []
         batch_ids: list[int] = []
         for line, ingredient in zip(clean_lines, ingredients):
+            # Stage 19: a supplier pack becomes N sellable pieces. The stock
+            # ledger, batches and balances always stay in sellable units, so
+            # POS can price and deduct exactly ONE piece.
+            size = ingredient["pack_size"]
+            if line["receive_as_packs"]:
+                quantity = line["quantity"] * size
+                unit_cost = (
+                    round(line["unit_cost"] / size, 2)
+                    if line["unit_cost"] is not None else None
+                )
+                note = (
+                    f"{line['quantity']:g} pack(s) x {size} = "
+                    f"{quantity:g} {ingredient['unit']}(s)"
+                )
+                notes = f"{line['notes']}; {note}" if line["notes"] else note
+            else:
+                quantity = line["quantity"]
+                unit_cost = line["unit_cost"]
+                notes = line["notes"]
             detail = conn.execute(
                 """
                 INSERT INTO stock_in_details
@@ -535,20 +559,20 @@ def record_stock_in(
                 (
                     transaction_id,
                     line["ingredient_id"],
-                    line["quantity"],
+                    quantity,
                     ingredient["unit"],
                     line["expiration_date"],
-                    line["notes"] or None,
-                    line["unit_cost"],
+                    notes or None,
+                    unit_cost,
                 ),
             )
             detail_id = int(detail.lastrowid)
             batch_id = batches.create_batch(
                 conn,
                 ingredient_id=int(line["ingredient_id"]),
-                quantity=line["quantity"],
+                quantity=quantity,
                 expiration_date=line["expiration_date"],
-                unit_cost=line["unit_cost"],
+                unit_cost=unit_cost,
                 supplier_id=resolved_supplier,
                 stock_in_detail_id=detail_id,
                 received_at=timestamp,
@@ -561,7 +585,7 @@ def record_stock_in(
                 (batch_id, detail_id),
             )
             new_balance = _balance_after(
-                ingredient["quantity_on_hand"], line["quantity"]
+                ingredient["quantity_on_hand"], quantity
             )
             current_expiry = ingredient["expiration_date"]
             delivered_expiry = line["expiration_date"]
@@ -583,11 +607,11 @@ def record_stock_in(
             result_lines.append(
                 {
                     "name": ingredient["name"],
-                    "quantity": line["quantity"],
+                    "quantity": quantity,
                     "unit": ingredient["unit"],
                     "new_balance": new_balance,
                     "batch_id": batch_id,
-                    "unit_cost": line["unit_cost"],
+                    "unit_cost": unit_cost,
                 }
             )
 

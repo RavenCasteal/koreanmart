@@ -39,13 +39,11 @@ ROLE_CASHIER = "cashier"
 ROLES: tuple[str, ...] = (ROLE_MANAGER, ROLE_CASHIER)
 
 # Pages the AppShell registry knows about. Order matches components/shell.py.
+# Stage 19: the dish-era screens (Ingredients, Menu, Recipe, Calculator) are
+# gone. Managers get the 8 remaining store pages; cashiers still get POS only.
 MANAGER_PAGES: tuple[str, ...] = (
     "dashboard",
-    "ingredients",
     "products",
-    "menu",
-    "recipe",
-    "calculator",
     "pos",
     "reports",
     "inventory",
